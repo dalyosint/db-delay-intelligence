@@ -19,12 +19,34 @@ Example questions:
 
 ## Architecture
 
+![Architecture](docs/architecture.png)
+
+```mermaid
+flowchart LR
+    A["<b>DB archive</b><br/>monthly Parquet, HF"] --> S
+    B["<b>DB live API</b><br/>Timetables, hourly"] --> S
+    C["<b>DWD weather</b><br/>via Bright Sky"] --> S
+    S["<b>PySpark</b><br/>clean, dedupe<br/>Bronze Parquet"] --> SV
+
+    subgraph DBT["dbt on DuckDB"]
+        SV["<b>Silver</b><br/>typed stops, dims"] --> G["<b>Gold</b><br/>marts + tests"]
+    end
+
+    G -- SQL --> AG["<b>LangGraph agent</b><br/>tools: SQL, Airflow,<br/>failure logs"]
+    UI["<b>Streamlit chat</b><br/>you ask here"] <--> AG
+    AG <--> M["<b>Fine-tuned Qwen3</b><br/>QLoRA, in Ollama"]
+
+    AF["<b>Airflow</b>: one daily DAG runs ingest, Spark, dbt build and tests"]
+    C -.- AF
+    S -.- AF
+    DBT -.- AF
+    AG -. "triggers runs, reads logs" .-> AF
+
+    style M fill:#e3eefb,stroke:#2b6fd6,stroke-width:2px
+    style AF fill:#ececea
 ```
-sources ──► ingestion (Python) ──► bronze (PySpark, Parquet)
-        ──► silver + gold (dbt on DuckDB) ──► agent (LangGraph + Ollama) ──► Streamlit UI
-                    ▲
-             Airflow daily DAG
-```
+
+Data moves left to right through bronze, silver and gold. Airflow runs the chain every day; the agent only reads gold tables, and can trigger pipeline runs and read their logs.
 
 ## Repo layout
 
