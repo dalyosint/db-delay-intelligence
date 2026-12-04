@@ -1,0 +1,9 @@
+# Fine-tuning (GPU machine: Colab / Kaggle)
+unsloth
+trl>=0.12
+transformers>=4.46
+datasets>=3.1
+peft>=0.13
+bitsandbytes>=0.44
+accelerate>=1.1
+duckdb>=1.1
