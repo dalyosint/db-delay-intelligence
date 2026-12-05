@@ -40,3 +40,6 @@ llm/outputs/
 .DS_Store
 .vscode/
 .idea/
+
+# Databricks bundle state
+.databricks/

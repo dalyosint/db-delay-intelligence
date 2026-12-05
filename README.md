@@ -1,8 +1,8 @@
 # Deutsche Bahn Delay Intelligence
 
-A free, local data platform that collects German train delays and weather, cleans them with PySpark, models them with dbt into bronze/silver/gold layers on DuckDB, runs daily with Airflow, and answers plain-English questions through a LangGraph agent powered by a fine-tuned open-source LLM (Qwen3 via Ollama).
+An end-to-end, free data platform on **Databricks Free Edition** that collects German train delays and weather, cleans them with PySpark, models them with dbt into bronze, silver and gold layers, runs daily with Airflow, and lets you ask questions in plain English (or German) through an agent powered by a fine-tuned open-source LLM.
 
-Example questions:
+Questions the finished project answers:
 
 - Which ICE lines were least punctual in München Hbf last month?
 - Are trains in Hamburg later when it snows or when it is below 0 °C?
@@ -11,11 +11,11 @@ Example questions:
 
 ## Data sources
 
-| Source | Format | Access |
-| --- | --- | --- |
-| [DB historical archive](https://huggingface.co/datasets/piebro/deutsche-bahn-data) (Hugging Face, CC BY 4.0) | Monthly Parquet | Direct download |
-| [DB Timetables API](https://developers.deutschebahn.com) | XML over REST | Free account, 60 req/min |
-| [DWD weather via Bright Sky](https://brightsky.dev/) | JSON | No key |
+| Source | What it gives | Format | Access |
+| --- | --- | --- | --- |
+| [DB historical archive](https://huggingface.co/datasets/piebro/deutsche-bahn-data) (Hugging Face) | Every stop at German stations: planned/actual time, delay, cancellations, train type, line, destination | Monthly Parquet, CC BY 4.0 | Direct download |
+| [DB Timetables API](https://developers.deutschebahn.com) | Live plan and changes per station and hour | XML over REST | Free account, 60 req/min |
+| [DWD weather via Bright Sky](https://brightsky.dev/) | Hourly temperature, precipitation, wind, conditions | JSON | No key, DWD terms apply |
 
 ## Architecture
 
@@ -26,17 +26,17 @@ flowchart LR
     A["<b>DB archive</b><br/>monthly Parquet, HF"] --> S
     B["<b>DB live API</b><br/>Timetables, hourly"] --> S
     C["<b>DWD weather</b><br/>via Bright Sky"] --> S
-    S["<b>PySpark</b><br/>clean, dedupe<br/>Bronze Parquet"] --> SV
+    S["<b>PySpark</b><br/>on Databricks<br/>Bronze Delta table"] --> SV
 
-    subgraph DBT["dbt on DuckDB"]
-        SV["<b>Silver</b><br/>typed stops, dims"] --> G["<b>Gold</b><br/>marts + tests"]
+    subgraph DBT["dbt on Databricks"]
+        SV["<b>Silver</b><br/>Delta: stops, dims"] --> G["<b>Gold</b><br/>Delta marts + tests"]
     end
 
     G -- SQL --> AG["<b>LangGraph agent</b><br/>tools: SQL, Airflow,<br/>failure logs"]
     UI["<b>Streamlit chat</b><br/>you ask here"] <--> AG
     AG <--> M["<b>Fine-tuned Qwen3</b><br/>QLoRA, in Ollama"]
 
-    AF["<b>Airflow</b>: one daily DAG runs ingest, Spark, dbt build and tests"]
+    AF["<b>Airflow (laptop)</b>: daily DAG triggers upload, Spark job, dbt"]
     C -.- AF
     S -.- AF
     DBT -.- AF
@@ -46,50 +46,85 @@ flowchart LR
     style AF fill:#ececea
 ```
 
-Data moves left to right through bronze, silver and gold. Airflow runs the chain every day; the agent only reads gold tables, and can trigger pipeline runs and read their logs.
+All layers are Delta tables in Unity Catalog: catalog `workspace`, schemas `db_bronze`, `db_silver`, `db_gold`. Raw files are downloaded on the laptop and uploaded to a Unity Catalog volume, because Free Edition only allows outbound internet to a few trusted domains. Airflow runs the chain every day; the agent only reads gold tables.
+
+| Layer | Built with | Tables |
+| --- | --- | --- |
+| Bronze | PySpark | `bronze_stops`, `bronze_live_changes`, `bronze_weather_hourly` |
+| Silver | dbt | `stg_stops`, `stg_weather`, `dim_station`, `dim_train_type`, `dim_date` |
+| Gold | dbt | `fct_train_stops`, `mart_station_daily_delays`, `mart_train_type_punctuality`, `mart_delay_by_hour_weekday`, `mart_cancellations`, `mart_line_reliability`, `mart_delay_vs_weather` |
+
+## Tech stack
+
+| Layer | Tool |
+| --- | --- |
+| Ingestion | Python, Hugging Face Hub, Databricks CLI |
+| Processing | PySpark on Databricks serverless |
+| Storage / warehouse | Delta Lake + Unity Catalog, SQL warehouse |
+| Transformation | dbt-core + dbt-databricks |
+| Orchestration | Apache Airflow (Docker) + Databricks provider |
+| Local testing | PySpark local mode + DuckDB on a small sample |
+| LLM | Qwen3 4B/8B, fine-tuned with Unsloth + TRL (QLoRA), served by Ollama |
+| Delay predictor | LightGBM + MLflow |
+| Agent | LangGraph + databricks-sql-connector |
+| UI (v1–v2) | Streamlit, calling the agent and predictor as plain Python |
+| UI (later) | FastAPI backend + Next.js (React, TypeScript, Tailwind, MapLibre, Recharts) |
+| Dev tools | Docker, GitHub Actions, pytest, ruff, sqlfluff |
 
 ## Repo layout
 
 ```
-ingestion/   download archive, poll DB API, fetch weather
-spark/       PySpark jobs -> bronze Parquet
-dbt/         dbt project: silver + gold models, tests, snapshot
-airflow/     docker-compose, Dockerfile, DAGs
-llm/         dataset generation, QLoRA training, evaluation
-agent/       LangGraph agent and tools
-app/         Streamlit chat + charts
-docs/        architecture diagram
-tests/       pytest
-data/        local data (git-ignored)
+ingestion/          download archive, upload to Databricks, fetch weather
+databricks/         setup SQL (schemas, volume)
+spark/              PySpark jobs -> bronze Delta
+dbt/                silver + gold models, tests, snapshot
+airflow/            docker-compose, DAGs
+ml/                 delay predictor (LightGBM + MLflow)
+llm/                tool-calling dataset, QLoRA training, evaluation
+agent/              LangGraph agent, tools, data quality watchdog
+app/                Streamlit UI (thin: no business logic)
+api/                FastAPI backend (later, for the Next.js migration)
+web/                Next.js frontend (later)
+tests/              pytest
+.github/workflows/  CI/CD
+databricks.yml      Databricks Asset Bundle (jobs)
+docs/               architecture diagram, screenshots
 ```
 
 ## Setup
 
-Requires Python 3.11+ and Java 17 (for PySpark). Docker is needed for Airflow.
+Requires Python 3.11+, Java 17 or 21 (for local PySpark), the [Databricks CLI](https://docs.databricks.com/dev-tools/cli/install.html) and Docker.
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env   # add DB API credentials
+cp .env.example .env   # fill in Databricks and DB API credentials
 ```
 
-Fine-tuning dependencies (`requirements-llm.txt`) are meant for a GPU machine such as Colab or Kaggle:
+## Roadmap
 
-```bash
-pip install -r requirements-llm.txt
-```
+**Version 1: data pipeline + agent**
 
-## Build phases
-
-1. Data and bronze: download 3 months of the archive, PySpark job to bronze, data profile.
+1. Data and bronze: Databricks setup, download 1 month, upload, PySpark job to bronze Delta; first CI workflow.
 2. dbt silver and gold: staging, dimensions, facts, marts, tests.
-3. Weather join: Bright Sky hourly weather for top stations.
+3. Weather join: Bright Sky hourly weather for the top stations, weather mart.
 4. Airflow: Docker setup and the daily DAG.
-5. Live API (optional): poll DB Timetables for ~20 big stations hourly.
-6. Agent with base model: LangGraph tools end to end with Qwen3 in Ollama.
-7. Fine-tuning: question-to-SQL dataset, QLoRA training, compare with base model.
-8. UI and README: Streamlit app, architecture diagram, results table.
+5. Agent with a base model: LangGraph query tools and data quality watchdog, Qwen3 in Ollama.
+6. Streamlit app: Ask (chat) and Pipeline health pages.
+
+**Version 2: ML and fine-tuning**
+
+7. Delay predictor: LightGBM + MLflow, `predict_delay` tool.
+8. Fine-tuning: English/German tool-calling dataset, QLoRA, base vs fine-tuned results.
+9. Streamlit page "Will my train be late?".
+
+**Version 3: web app + newsletter**
+
+10. Migration: FastAPI wraps the same agent, predictor and watchdog functions; Next.js frontend with the three pages and a map of Germany; Streamlit retired.
+11. "DB Punctuality Weekly": LLM-written weekly issue sent by email, with a signup form in the Next.js app.
+
+**UI rule:** Streamlit pages only call functions from `agent/` and `ml/` and draw the results. All logic stays in those packages, so the later FastAPI layer wraps them without rewriting anything.
 
 ## License
 
