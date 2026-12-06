@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
 from ingestion import download_archive as da
@@ -40,12 +42,39 @@ def test_unknown_month_is_rejected(calls, tmp_path):
     assert calls == []
 
 
-def test_existing_file_is_not_downloaded_again(monkeypatch, tmp_path: Path):
+def _write_parquet(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pq.write_table(pa.table({"id": ["a", "b"]}), path)
+
+
+def test_valid_existing_file_is_not_downloaded_again(monkeypatch, tmp_path: Path):
     existing = tmp_path / "data-2026-11.parquet"
-    existing.write_bytes(b"x")
+    _write_parquet(existing)
 
     def boom(**kwargs):
         raise AssertionError("should not download")
 
     monkeypatch.setattr(da, "hf_hub_download", boom)
     assert da.download_month("2026-11", tmp_path) == existing
+
+
+def test_empty_existing_file_is_downloaded_again(monkeypatch, tmp_path: Path):
+    target = tmp_path / "data-2026-11.parquet"
+    target.write_bytes(b"")  # what an interrupted download leaves behind
+
+    def fake_download(**kwargs):
+        p = Path(kwargs["local_dir"]) / kwargs["filename"]
+        _write_parquet(p)
+        return str(p)
+
+    monkeypatch.setattr(da, "hf_hub_download", fake_download)
+    assert da.download_month("2026-11", tmp_path) == target
+    assert da.is_valid_parquet(target)
+    assert not (tmp_path / ".hf").exists()
+
+
+def test_is_valid_parquet_rejects_garbage(tmp_path: Path):
+    bad = tmp_path / "bad.parquet"
+    bad.write_bytes(b"not parquet")
+    assert not da.is_valid_parquet(bad)
+    assert not da.is_valid_parquet(tmp_path / "missing.parquet")

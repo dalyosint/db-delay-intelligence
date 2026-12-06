@@ -12,8 +12,11 @@ import argparse
 import logging
 import os
 import re
+import shutil
 from pathlib import Path
 
+import pyarrow as pa
+import pyarrow.parquet as pq
 from huggingface_hub import HfApi, hf_hub_download
 
 REPO_ID = "piebro/deutsche-bahn-data"
@@ -30,26 +33,47 @@ def default_raw_dir() -> Path:
 
 def available_months() -> list[str]:
     """Return all months (YYYY-MM) present in the archive, oldest first."""
-    files = HfApi().list_repo_files(REPO_ID, repo_type=REPO_TYPE)
-    return sorted(m.group(1) for f in files if (m := FILE_RE.match(f)))
+    entries = HfApi().list_repo_tree(REPO_ID, path_in_repo=REMOTE_DIR, repo_type=REPO_TYPE)
+    return sorted(m.group(1) for e in entries if (m := FILE_RE.match(e.path)))
+
+
+def is_valid_parquet(path: Path) -> bool:
+    """True if the file exists and its Parquet footer can be read (catches empty or cut-off files)."""
+    if not path.is_file() or path.stat().st_size == 0:
+        return False
+    try:
+        pq.ParquetFile(path)
+    except (pa.ArrowInvalid, OSError):
+        return False
+    return True
 
 
 def download_month(month: str, out_dir: Path, force: bool = False) -> Path:
-    """Download one month to out_dir/data-YYYY-MM.parquet. Skips existing files."""
+    """Download one month to out_dir/data-YYYY-MM.parquet. Skips files that are already valid."""
     target = out_dir / f"data-{month}.parquet"
-    if target.exists() and not force:
+    if not force and is_valid_parquet(target):
         log.info("skip %s (already at %s)", month, target)
         return target
+    if target.exists():
+        log.warning("%s is empty or broken, downloading again", target)
 
     out_dir.mkdir(parents=True, exist_ok=True)
+    staging = out_dir / ".hf"
     log.info("downloading %s ...", month)
-    path = hf_hub_download(
-        repo_id=REPO_ID,
-        repo_type=REPO_TYPE,
-        filename=f"{REMOTE_DIR}/data-{month}.parquet",
-        local_dir=out_dir / ".hf",
+    path = Path(
+        hf_hub_download(
+            repo_id=REPO_ID,
+            repo_type=REPO_TYPE,
+            filename=f"{REMOTE_DIR}/data-{month}.parquet",
+            local_dir=staging,
+            force_download=force,
+        )
     )
-    Path(path).replace(target)
+    if not is_valid_parquet(path):
+        raise RuntimeError(f"downloaded file for {month} is not valid Parquet: {path}")
+
+    path.replace(target)
+    shutil.rmtree(staging, ignore_errors=True)
     log.info("saved %s (%.1f MB)", target, target.stat().st_size / 1e6)
     return target
 
@@ -67,6 +91,8 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    for noisy in ("httpx", "huggingface_hub"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
     months = available_months()
 
     if args.list:
