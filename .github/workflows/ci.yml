@@ -22,6 +22,11 @@ jobs:
           cache: pip
           cache-dependency-path: requirements.txt
 
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17" # Spark 4.x supports Java 17/21
+
       - name: Install dependencies
         run: pip install -r requirements.txt
 
