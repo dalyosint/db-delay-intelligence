@@ -1,0 +1,31 @@
+# Databricks Asset Bundle: defines the project's Databricks jobs as code.
+# The workspace comes from the CLI profile (or DATABRICKS_HOST in CI), not from this file.
+bundle:
+  name: db-delay-intelligence
+
+include:
+  - resources/*.yml
+
+# Only upload what the jobs need.
+sync:
+  paths:
+    - ./spark
+
+variables:
+  raw_archive_path:
+    description: Volume folder with data-YYYY-MM.parquet files
+    default: /Volumes/workspace/db_bronze/raw/archive
+  bronze_stops_table:
+    description: Target Delta table of the bronze job
+    default: workspace.db_bronze.bronze_stops
+
+targets:
+  dev:
+    mode: development
+    default: true
+
+  # Deployed by GitHub Actions on merge to main (see .github/workflows/cd.yml).
+  prod:
+    mode: production
+    workspace:
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}

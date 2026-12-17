@@ -1,0 +1,31 @@
+resources:
+  jobs:
+    bronze_stops:
+      name: bronze_stops
+      description: Load one archive month from the volume into the bronze Delta table.
+      # Batch job without a deadline, so use the cheaper mode.
+      performance_target: STANDARD
+      max_concurrent_runs: 1
+      tags:
+        aidevkit_project: ai-dev-kit
+      parameters:
+        - name: month
+          default: "2026-11"
+      tasks:
+        - task_key: bronze_stops
+          # No cluster settings: runs on serverless.
+          environment_key: default
+          timeout_seconds: 3600
+          spark_python_task:
+            python_file: ../spark/bronze_stops.py
+            parameters:
+              - --months
+              - "{{job.parameters.month}}"
+              - --source
+              - ${var.raw_archive_path}
+              - --table
+              - ${var.bronze_stops_table}
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "4"

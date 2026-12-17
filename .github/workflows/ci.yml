@@ -38,3 +38,24 @@ jobs:
 
       - name: Pytest
         run: pytest
+
+  bundle:
+    name: Validate Databricks bundle
+    runs-on: ubuntu-latest
+    env:
+      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+      DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: databricks/setup-cli@main
+
+      - name: Bundle validate (dev and prod)
+        if: env.DATABRICKS_TOKEN != ''
+        run: |
+          databricks bundle validate --strict -t dev
+          databricks bundle validate --strict -t prod
+
+      - name: Skip (no Databricks secrets)
+        if: env.DATABRICKS_TOKEN == ''
+        run: echo "::notice::DATABRICKS_HOST / DATABRICKS_TOKEN secrets not set, bundle validation skipped."
