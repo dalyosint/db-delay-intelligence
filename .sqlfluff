@@ -1,0 +1,15 @@
+[sqlfluff]
+dialect = databricks
+templater = jinja
+max_line_length = 110
+# Aligned "as" aliases are on purpose; layout checks are relaxed for readability.
+exclude_rules = LT01, LT05, AM04, ST06
+
+[sqlfluff:templater:jinja]
+apply_dbt_builtins = True
+library_path = dbt/macros
+
+[sqlfluff:rules:capitalisation.keywords]
+capitalisation_policy = lower
+[sqlfluff:rules:capitalisation.functions]
+extended_capitalisation_policy = lower

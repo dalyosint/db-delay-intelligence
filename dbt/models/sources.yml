@@ -1,0 +1,9 @@
+version: 2
+
+sources:
+  - name: bronze
+    database: "{{ env_var('UC_CATALOG', 'workspace') }}"
+    schema: db_bronze
+    tables:
+      - name: bronze_stops
+        description: Raw stops, one row per train stop, written by spark/bronze_stops.py.

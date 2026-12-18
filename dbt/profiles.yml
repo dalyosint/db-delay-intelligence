@@ -1,0 +1,13 @@
+# No secrets here: everything comes from environment variables.
+# Locally, ./dbt/dbt.sh fills them from .env and a short-lived CLI token.
+db_delay:
+  target: dev
+  outputs:
+    dev:
+      type: databricks
+      host: "{{ env_var('DATABRICKS_HOST') | replace('https://', '') }}"
+      http_path: "/sql/1.0/warehouses/{{ env_var('DATABRICKS_WAREHOUSE_ID') }}"
+      token: "{{ env_var('DATABRICKS_TOKEN') }}"
+      catalog: "{{ env_var('UC_CATALOG', 'workspace') }}"
+      schema: db_silver
+      threads: 4

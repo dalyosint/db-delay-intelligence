@@ -39,6 +39,32 @@ jobs:
       - name: Pytest
         run: pytest
 
+  dbt:
+    name: dbt parse and SQL lint
+    runs-on: ubuntu-latest
+    # dbt parse does not connect: dummy values are enough.
+    env:
+      DATABRICKS_HOST: https://example.cloud.databricks.com
+      DATABRICKS_WAREHOUSE_ID: dummy
+      DATABRICKS_TOKEN: dummy
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: SQL lint (sqlfluff)
+        run: sqlfluff lint dbt/models
+
+      - name: dbt parse
+        run: dbt parse --project-dir dbt --profiles-dir dbt
+
   bundle:
     name: Validate Databricks bundle
     runs-on: ubuntu-latest

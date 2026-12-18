@@ -1,0 +1,25 @@
+version: 2
+
+models:
+  - name: silver_stops
+    description: Cleaned stops. One row per stop id.
+    columns:
+      - name: stop_id
+        data_tests: [unique, not_null]
+      - name: eva
+        description: Station id (EVA number).
+        data_tests: [not_null]
+      - name: station_name
+        description: station_name, or xml_station_name when missing.
+        data_tests: [not_null]
+      - name: event_time
+        data_tests: [not_null]
+      - name: delay_min
+        description: Delay in minutes. NULL when unknown or impossible (< -60 or > 1440).
+        data_tests:
+          - in_range:
+              arguments:
+                min_value: -60
+                max_value: 1440
+      - name: source_month
+        data_tests: [not_null]

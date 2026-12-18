@@ -1,0 +1,17 @@
+name: db_delay
+version: "1.0.0"
+config-version: 2
+profile: db_delay
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+snapshot-paths: ["snapshots"]
+target-path: target
+clean-targets: [target, dbt_packages]
+
+models:
+  db_delay:
+    silver:
+      +schema: db_silver
+      +materialized: table
