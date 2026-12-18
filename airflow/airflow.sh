@@ -7,6 +7,8 @@ export AIRFLOW_HOME="$ROOT/airflow"
 export AIRFLOW__CORE__DAGS_FOLDER="$ROOT/airflow/dags"
 export AIRFLOW__CORE__LOAD_EXAMPLES=False
 export DB_PROJECT_ROOT="$ROOT"
+# standalone starts its parts by calling "airflow" again: it must be on PATH.
+export PATH="$ROOT/.venv-airflow/bin:$PATH"
 export PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}"
 # macOS: forked task processes crash without these.
 export OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES
