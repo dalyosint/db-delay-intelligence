@@ -10,4 +10,5 @@ if [ -z "${DATABRICKS_TOKEN:-}" ]; then
     | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')"
   export DATABRICKS_TOKEN
 fi
-exec dbt "$@" --project-dir "$ROOT/dbt" --profiles-dir "$ROOT/dbt"
+DBT="$ROOT/.venv/bin/dbt"; [ -x "$DBT" ] || DBT=dbt
+exec "$DBT" "$@" --project-dir "$ROOT/dbt" --profiles-dir "$ROOT/dbt"

@@ -1,0 +1,5 @@
+# Airflow lives in its own venv (.venv-airflow): install with the official constraints file:
+#   pip install -r requirements-airflow.txt \
+#     --constraint https://raw.githubusercontent.com/apache/airflow/constraints-3.4.1/constraints-3.12.txt
+apache-airflow==3.4.1
+pytest

@@ -2,6 +2,7 @@
 __pycache__/
 *.py[cod]
 .venv/
+.venv-airflow/
 venv/
 .pytest_cache/
 .ruff_cache/
@@ -30,6 +31,10 @@ dbt/.user.yml
 
 # Airflow
 airflow/logs/
+airflow/airflow.cfg
+airflow/airflow.db*
+airflow/simple_auth_manager_passwords.json*
+airflow/airflow-*.pid
 airflow/plugins/__pycache__/
 
 # LLM artifacts

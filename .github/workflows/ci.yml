@@ -65,6 +65,30 @@ jobs:
       - name: dbt parse
         run: dbt parse --project-dir dbt --profiles-dir dbt
 
+  airflow:
+    name: Airflow DAG checks
+    runs-on: ubuntu-latest
+    env:
+      AIRFLOW_HOME: ${{ github.workspace }}/.airflow-ci
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      PYTHONPATH: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-airflow.txt
+
+      - name: Install Airflow (official constraints)
+        run: >
+          pip install -r requirements-airflow.txt
+          --constraint https://raw.githubusercontent.com/apache/airflow/constraints-3.4.1/constraints-3.12.txt
+
+      - name: DAG import and shape tests
+        run: pytest tests/test_dag.py -p no:cacheprovider
+
   bundle:
     name: Validate Databricks bundle
     runs-on: ubuntu-latest

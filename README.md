@@ -46,7 +46,7 @@ flowchart LR
     style AF fill:#ececea
 ```
 
-All layers are Delta tables in Unity Catalog: catalog `workspace`, schemas `db_bronze`, `db_silver`, `db_gold`. Raw files are downloaded on the laptop and uploaded to a Unity Catalog volume, because Free Edition only allows outbound internet to a few trusted domains. Airflow runs the chain every day; the agent only reads gold tables.
+All layers are Delta tables in Unity Catalog: catalog `workspace`, schemas `db_bronze`, `db_silver`, `db_gold`. Raw files are downloaded on the laptop and uploaded to a Unity Catalog volume, because Free Edition only allows outbound internet to a few trusted domains. Airflow runs the chain (monthly for the archive, daily once the live API is added); the agent only reads gold tables.
 
 | Layer | Built with | Tables |
 | --- | --- | --- |
@@ -62,7 +62,7 @@ All layers are Delta tables in Unity Catalog: catalog `workspace`, schemas `db_b
 | Processing | PySpark on Databricks serverless |
 | Storage / warehouse | Delta Lake + Unity Catalog, SQL warehouse |
 | Transformation | dbt-core + dbt-databricks |
-| Orchestration | Apache Airflow (Docker) + Databricks provider |
+| Orchestration | Apache Airflow 3 (own venv on the laptop), Databricks SDK to trigger jobs |
 | Local testing | PySpark local mode + DuckDB on a small sample |
 | LLM | Qwen3 4B/8B, fine-tuned with Unsloth + TRL (QLoRA), served by Ollama |
 | Delay predictor | LightGBM + MLflow |
@@ -78,7 +78,8 @@ ingestion/          download archive, upload to Databricks, fetch weather
 databricks/         setup SQL (schemas, volume)
 spark/              PySpark jobs -> bronze Delta
 dbt/                silver + gold models, tests, snapshot
-airflow/            docker-compose, DAGs
+airflow/            DAGs, airflow.sh launcher (config, db, logs stay local)
+orchestration/      helpers the DAG calls (month logic, trigger a Databricks job)
 ml/                 delay predictor (LightGBM + MLflow)
 llm/                tool-calling dataset, QLoRA training, evaluation
 agent/              LangGraph agent, tools, data quality watchdog
@@ -93,14 +94,31 @@ docs/               architecture diagram, screenshots
 
 ## Setup
 
-Requires Python 3.11+, Java 17 or 21 (for local PySpark), the [Databricks CLI](https://docs.databricks.com/dev-tools/cli/install.html) and Docker.
+Requires Python 3.11+, Java 17 or 21 (for local PySpark), and the [Databricks CLI](https://docs.databricks.com/dev-tools/cli/install.html) (`databricks auth login`).
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env   # fill in Databricks and DB API credentials
+
+# Airflow in its own venv (its pins clash with dbt)
+python3.12 -m venv .venv-airflow
+.venv-airflow/bin/pip install -r requirements-airflow.txt \
+  --constraint https://raw.githubusercontent.com/apache/airflow/constraints-3.4.1/constraints-3.12.txt
+./airflow/airflow.sh db migrate
 ```
+
+## Run the pipeline
+
+```bash
+./airflow/airflow.sh standalone        # UI on http://localhost:8080 (password in airflow/simple_auth_manager_passwords.json.generated)
+./airflow/airflow.sh dags test db_monthly_pipeline -c '{"month": "2026-11"}'   # one run, no scheduler
+./dbt/dbt.sh build                     # only dbt (silver, gold, snapshot, tests)
+```
+
+DAG `db_monthly_pipeline`: resolve month → download → upload to the volume → Databricks job `bronze_stops` → `dbt build`.
+It runs on the 3rd of each month for the previous month; every step is safe to re-run.
 
 ## Roadmap
 
@@ -109,7 +127,7 @@ cp .env.example .env   # fill in Databricks and DB API credentials
 1. Data and bronze: Databricks setup, download 1 month, upload, PySpark job to bronze Delta; first CI workflow.
 2. dbt silver and gold: staging, dimensions, facts, marts, tests.
 3. Weather join: Bright Sky hourly weather for the top stations, weather mart.
-4. Airflow: Docker setup and the daily DAG.
+4. Airflow: monthly DAG on the laptop (download → upload → bronze job → dbt). Daily runs come with the live DB API.
 5. Agent with a base model: LangGraph query tools and data quality watchdog, Qwen3 in Ollama.
 6. Streamlit app: Ask (chat) and Pipeline health pages.
 
