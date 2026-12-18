@@ -7,7 +7,7 @@ exclude_rules = LT01, LT05, AM04, ST06
 
 [sqlfluff:templater:jinja]
 apply_dbt_builtins = True
-library_path = dbt/macros
+load_macros_from_path = dbt/macros,dbt/tests/generic
 
 [sqlfluff:rules:capitalisation.keywords]
 capitalisation_policy = lower

@@ -15,3 +15,6 @@ models:
     silver:
       +schema: db_silver
       +materialized: table
+    gold:
+      +schema: db_gold
+      +materialized: table

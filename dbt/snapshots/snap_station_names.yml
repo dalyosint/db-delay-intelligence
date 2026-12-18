@@ -1,0 +1,9 @@
+snapshots:
+  - name: snap_station_names
+    description: History of station names. A new row appears when a station is renamed.
+    relation: ref('dim_station')
+    config:
+      schema: db_gold
+      unique_key: eva
+      strategy: check
+      check_cols: [station_name]

@@ -1,0 +1,40 @@
+version: 2
+
+models:
+  - name: dim_station
+    description: One row per station (EVA number).
+    columns:
+      - name: eva
+        data_tests: [unique, not_null]
+      - name: station_name
+        description: Most used name for this EVA number.
+        data_tests: [not_null]
+
+  - name: fct_station_daily
+    description: Delay KPIs per station and day. On time = less than 6 minutes late.
+    columns:
+      - name: service_date
+        data_tests: [not_null]
+      - name: eva
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_station')
+                field: eva
+      - name: on_time_rate
+        data_tests:
+          - in_range:
+              arguments: {min_value: 0, max_value: 1}
+
+  - name: fct_train_type_daily
+    description: Delay KPIs per train type and day.
+    columns:
+      - name: service_date
+        data_tests: [not_null]
+      - name: train_type
+        data_tests: [not_null]
+      - name: on_time_rate
+        data_tests:
+          - in_range:
+              arguments: {min_value: 0, max_value: 1}
