@@ -1,4 +1,4 @@
-"""Monthly pipeline: archive month -> Volume -> bronze (Databricks job) -> silver/gold (dbt).
+"""Monthly pipeline: archive month + weather -> Volume -> bronze (Databricks job) -> silver/gold (dbt).
 
 Runs on the 3rd of each month for the previous month. Trigger it by hand with a "month" param
 (YYYY-MM) to (re)load any month. Airflow only orchestrates: every step runs our own scripts
@@ -23,7 +23,7 @@ MONTH = "{{ ti.xcom_pull(task_ids='resolve_month') }}"
 
 with DAG(
     dag_id="db_monthly_pipeline",
-    description="Deutsche Bahn archive month: download, upload, bronze, dbt silver/gold",
+    description="Deutsche Bahn archive month + weather: download, upload, bronze, dbt silver/gold",
     schedule="0 6 3 * *",
     start_date=pendulum.datetime(2026, 12, 1, tz="Europe/Berlin"),
     catchup=False,
@@ -58,6 +58,12 @@ with DAG(
         ),
         execution_timeout=timedelta(minutes=90),
     )
+    weather = BashOperator(
+        task_id="fetch_weather",
+        # Top stations come from gold.dim_station of earlier runs; weather is fetched and uploaded.
+        bash_command=f"{PY} -m ingestion.fetch_weather --months {MONTH}",
+        execution_timeout=timedelta(minutes=30),
+    )
     dbt_build = BashOperator(
         task_id="dbt_build",
         bash_command=f"{ROOT}/dbt/dbt.sh build",
@@ -65,3 +71,4 @@ with DAG(
     )
 
     month >> download >> upload >> bronze >> dbt_build
+    month >> weather >> dbt_build

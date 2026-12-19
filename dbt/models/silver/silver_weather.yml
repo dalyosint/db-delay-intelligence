@@ -1,0 +1,32 @@
+version: 2
+
+models:
+  - name: silver_weather_hourly
+    description: Hourly Bright Sky (DWD) weather for the top stations, German local time.
+    columns:
+      - name: eva
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('station_coordinates')
+                field: eva
+      - name: hour_local
+        data_tests: [not_null]
+      - name: temperature_c
+        data_tests:
+          - in_range:
+              arguments: {min_value: -40, max_value: 45}
+      - name: precipitation_mm
+        data_tests:
+          - in_range:
+              arguments: {min_value: 0, max_value: 100}
+      - name: weather_class
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [dry, rain, heavy_rain, storm, snow, fog, thunderstorm]
+
+  - name: int_stops_with_weather
+    description: Stops at weather stations joined to the weather of their hour (view).

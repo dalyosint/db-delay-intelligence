@@ -48,11 +48,11 @@ flowchart LR
 
 All layers are Delta tables in Unity Catalog: catalog `workspace`, schemas `db_bronze`, `db_silver`, `db_gold`. Raw files are downloaded on the laptop and uploaded to a Unity Catalog volume, because Free Edition only allows outbound internet to a few trusted domains. Airflow runs the chain (monthly for the archive, daily once the live API is added); the agent only reads gold tables.
 
-| Layer | Built with | Tables |
-| --- | --- | --- |
-| Bronze | PySpark | `bronze_stops`, `bronze_live_changes`, `bronze_weather_hourly` |
-| Silver | dbt | `stg_stops`, `stg_weather`, `dim_station`, `dim_train_type`, `dim_date` |
-| Gold | dbt | `fct_train_stops`, `mart_station_daily_delays`, `mart_train_type_punctuality`, `mart_delay_by_hour_weekday`, `mart_cancellations`, `mart_line_reliability`, `mart_delay_vs_weather` |
+| Layer | Built with | Tables (built) | Planned |
+| --- | --- | --- | --- |
+| Bronze | PySpark, raw files | `bronze_stops`; weather Parquet files in the volume (read by dbt) | `bronze_live_changes` |
+| Silver | dbt | `silver_stops`, `silver_weather_hourly`, `int_stops_with_weather` (view), seed `station_coordinates` | `dim_train_type`, `dim_date` |
+| Gold | dbt | `dim_station` (with lat/lon), `fct_station_daily`, `fct_train_type_daily`, `fct_station_weather_hourly`, `mart_delay_by_weather`, snapshot `snap_station_names` | `mart_delay_by_hour_weekday`, `mart_line_reliability` |
 
 ## Tech stack
 
@@ -117,7 +117,8 @@ python3.12 -m venv .venv-airflow
 ./dbt/dbt.sh build                     # only dbt (silver, gold, snapshot, tests)
 ```
 
-DAG `db_monthly_pipeline`: resolve month → download → upload to the volume → Databricks job `bronze_stops` → `dbt build`.
+DAG `db_monthly_pipeline`: resolve month → download → upload to the volume → Databricks job `bronze_stops` → `dbt build`,
+with `fetch_weather` (Bright Sky, top 200 stations) running in parallel before `dbt build`.
 It runs on the 3rd of each month for the previous month; every step is safe to re-run.
 
 ## Roadmap
@@ -146,4 +147,4 @@ It runs on the 3rd of each month for the previous month; every step is safe to r
 
 ## License
 
-Code: MIT. Archive data: CC BY 4.0 (piebro/deutsche-bahn-data). Weather: DWD terms of use.
+Code: MIT. Archive data: CC BY 4.0 (piebro/deutsche-bahn-data). Weather: DWD terms of use. Station coordinates: Wikidata (CC0).

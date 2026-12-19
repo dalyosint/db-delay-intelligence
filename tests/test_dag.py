@@ -24,7 +24,9 @@ def test_monthly_pipeline_shape(dagbag):
     dag = dagbag.dags.get("db_monthly_pipeline")  # no metadata DB needed
     assert dag is not None
     order = ["resolve_month", "download_month", "upload_to_volume", "bronze_job", "dbt_build"]
-    assert set(dag.task_ids) == set(order)
+    assert set(dag.task_ids) == set(order) | {"fetch_weather"}
     for upstream, downstream in zip(order, order[1:], strict=False):
         assert downstream in dag.get_task(upstream).downstream_task_ids
+    assert dag.get_task("fetch_weather").upstream_task_ids == {"resolve_month"}
+    assert dag.get_task("dbt_build").upstream_task_ids == {"bronze_job", "fetch_weather"}
     assert dag.max_active_runs == 1

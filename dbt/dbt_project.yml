@@ -7,6 +7,7 @@ model-paths: ["models"]
 macro-paths: ["macros"]
 test-paths: ["tests"]
 snapshot-paths: ["snapshots"]
+seed-paths: ["seeds"]
 target-path: target
 clean-targets: [target, dbt_packages]
 
@@ -18,3 +19,13 @@ models:
     gold:
       +schema: db_gold
       +materialized: table
+
+seeds:
+  db_delay:
+    +schema: db_silver
+    station_coordinates:
+      +column_types: {eva: string, lat: double, lon: double}
+
+vars:
+  # Weather Parquet files written by ingestion/fetch_weather.py
+  weather_path: /Volumes/workspace/db_bronze/raw/weather/

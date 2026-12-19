@@ -38,3 +38,28 @@ models:
         data_tests:
           - in_range:
               arguments: {min_value: 0, max_value: 1}
+
+  - name: fct_station_weather_hourly
+    description: Delay KPIs and weather per station and hour, for stations with weather data.
+    columns:
+      - name: eva
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_station')
+                field: eva
+      - name: hour_local
+        data_tests: [not_null]
+      - name: weather_class
+        data_tests: [not_null]
+
+  - name: mart_delay_by_weather
+    description: Punctuality per weather class (dry, rain, heavy_rain, storm, snow, fog, thunderstorm).
+    columns:
+      - name: weather_class
+        data_tests: [unique, not_null]
+      - name: on_time_rate
+        data_tests:
+          - in_range:
+              arguments: {min_value: 0, max_value: 1}
