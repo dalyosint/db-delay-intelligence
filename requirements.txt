@@ -16,7 +16,10 @@ pandas>=2.2
 dbt-core>=1.8
 dbt-databricks>=1.8
 
-# Agent (step 5): SQL guard
+# Agent (step 5): LangGraph + Qwen3 in Ollama, SQL guard
+langgraph>=1.0
+langchain-core>=1.0
+langchain-ollama>=1.0
 sqlglot>=26
 
 # Local testing on a sample

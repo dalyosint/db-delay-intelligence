@@ -4,7 +4,17 @@ from types import SimpleNamespace
 import pytest
 
 from agent.schema import TABLES, schema_prompt
-from agent.sql_tools import MAX_ROWS, QueryResult, UnsafeSQL, check_sql, run_sql
+from agent.sql_tools import (
+    MAX_ROWS,
+    QueryResult,
+    UnsafeSQL,
+    check_sql,
+    find_station_sql,
+    fold_name,
+    run_sql,
+    station_summary,
+    station_summary_sql,
+)
 
 GOLD_MODELS = Path(__file__).resolve().parents[1] / "dbt" / "models" / "gold"
 
@@ -119,3 +129,42 @@ def test_to_text():
     assert QueryResult(sql="", columns=[], rows=[], error="boom").to_text() == "ERROR: boom"
     many = QueryResult(sql="", columns=["a"], rows=[[i] for i in range(40)])
     assert many.to_text().endswith("(40 rows, 30 shown)")
+
+
+def test_fold_name_spellings_match():
+    assert (
+        fold_name("München Hbf")
+        == fold_name("Muenchen hbf")
+        == fold_name("munchen HBF")
+        == ["munchen", "hbf"]
+    )
+    assert fold_name("Köln/Bonn") == ["koln", "bonn"]
+    assert fold_name("Frankfurt (Main) Hbf") == ["frankfurt", "main", "hbf"]
+
+
+def test_find_station_sql_is_safe_and_checked():
+    sql = find_station_sql("Köln Hbf'; drop table x --")
+    assert "drop" in sql and ";" not in sql and "--" not in sql  # only [a-z0-9] words get in
+    assert "workspace.db_gold.dim_station" in check_sql(sql)
+    assert find_station_sql("  !!  ") is None
+
+
+def test_station_summary_sql_is_checked_and_weighted():
+    sql = station_summary_sql("München Hbf", "2026-11-01", "2026-11-30")
+    out = check_sql(sql)
+    assert "workspace.db_gold.fct_station_daily" in out and "workspace.db_gold.dim_station" in out
+    assert "service_date >= '2026-11-01'" in sql and "service_date <= '2026-11-30'" in sql
+    assert "avg(" not in sql.lower()
+
+
+def test_station_summary_ignores_bad_dates():
+    sql = station_summary_sql("Köln", "2026-11-01'; drop table x", "yesterday")
+    assert "drop" not in sql and "yesterday" not in sql and "service_date >=" not in sql
+
+
+def test_station_summary_reports_no_match():
+    def empty(sql):
+        return QueryResult(sql=sql, columns=["station_name"], rows=[[None]])
+
+    assert "no station matches" in station_summary("Nowhere", run_query=empty).error
+    assert station_summary("!!").error == "give a station name"

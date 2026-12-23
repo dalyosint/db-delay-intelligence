@@ -64,9 +64,10 @@ All layers are Delta tables in Unity Catalog: catalog `workspace`, schemas `db_b
 | Transformation | dbt-core + dbt-databricks |
 | Orchestration | Apache Airflow 3 (own venv on the laptop), Databricks SDK to trigger jobs |
 | Local testing | PySpark local mode + DuckDB on a small sample |
-| LLM | Qwen3 4B/8B, fine-tuned with Unsloth + TRL (QLoRA), served by Ollama |
+| LLM | Qwen3 4B in Ollama (base model in v1; fine-tuned with Unsloth + TRL QLoRA in v2) |
 | Delay predictor | LightGBM + MLflow |
 | Agent | LangGraph + databricks-sql-connector |
+| Agent | LangGraph, langchain-ollama, sqlglot as the SQL guard |
 | UI (v1–v2) | Streamlit, calling the agent and predictor as plain Python |
 | UI (later) | FastAPI backend + Next.js (React, TypeScript, Tailwind, MapLibre, Recharts) |
 | Dev tools | Docker, GitHub Actions, pytest, ruff, sqlfluff |
@@ -120,6 +121,24 @@ python3.12 -m venv .venv-airflow
 DAG `db_monthly_pipeline`: resolve month → download → upload to the volume → Databricks job `bronze_stops` → `dbt build`,
 with `fetch_weather` (Bright Sky, top 200 stations) running in parallel before `dbt build`.
 It runs on the 3rd of each month for the previous month; every step is safe to re-run.
+
+## Ask the agent
+
+```bash
+ollama pull qwen3:4b-instruct          # ~2.5 GB, fits an 8 GB Mac
+python -m agent.ask "Does heavy rain make trains late?"
+python -m agent.ask --show-sql "Wie pünktlich war München Hbf im November?"
+```
+
+A LangGraph loop around Qwen3 (non-thinking 4B build, in Ollama) with three tools:
+`station_summary` (weighted figures for one station), `find_station` (spelling-tolerant name → eva ids)
+and `run_sql` (any SELECT). Guard rails, all in code, not in the prompt:
+
+- **Read-only, gold only:** `check_sql` (sqlglot) accepts one SELECT over the five gold tables, blocks
+  table functions and calls like `read_files`, `http_request`, `ai_query`, and caps results at 200 rows.
+- **Correct maths:** `avg()` of a rate is sent back with the weighted formula to use instead.
+- **No invented numbers:** every number in the answer must appear in a tool result; if not, the agent
+  is sent back once, and any number still unsupported is flagged as unverified.
 
 ## Roadmap
 

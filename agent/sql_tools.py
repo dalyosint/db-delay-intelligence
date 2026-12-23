@@ -7,6 +7,8 @@ table names, and caps the row count. run_sql() executes on the Databricks SQL wa
 from __future__ import annotations
 
 import os
+import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import sqlglot
@@ -76,6 +78,27 @@ def check_sql(sql: str, max_rows: int = MAX_ROWS) -> str:
     return tree.sql(dialect=DIALECT)
 
 
+# Per-row ratios: averaging them weights a quiet station-day like a busy one.
+RATE_COLUMNS = {"on_time_rate", "canceled_rate", "avg_delay_min", "p90_delay_min"}
+WEIGHTED_HINT = (
+    "do not avg() {col}: weight it, e.g. sum(on_time_rate * n_measured) / sum(n_measured), "
+    "sum(avg_delay_min * n_measured) / sum(n_measured), sum(n_canceled) / sum(n_stops)"
+)
+
+
+def lint_sql(sql: str) -> str | None:
+    """Analysis mistakes the guard allows but that give wrong numbers. None = looks fine."""
+    try:
+        tree = sqlglot.parse_one(sql, read=DIALECT)
+    except sqlglot.errors.ParseError:
+        return None  # check_sql reports parse errors
+    for avg in tree.find_all(exp.Avg):
+        for col in avg.find_all(exp.Column):
+            if col.name.lower() in RATE_COLUMNS:
+                return WEIGHTED_HINT.format(col=col.name)
+    return None
+
+
 @dataclass
 class QueryResult:
     sql: str
@@ -133,3 +156,87 @@ def run_sql(sql: str, client=None, warehouse_id: str | None = None) -> QueryResu
     rows = (resp.result.data_array if resp.result else None) or []
     truncated = bool(resp.manifest and resp.manifest.truncated)
     return QueryResult(sql=safe, columns=columns, rows=rows, truncated=truncated)
+
+
+# Spelling-tolerant station search: Köln = Koeln = Koln, München = Muenchen = Munchen.
+_FOLD = [("ä", "a"), ("ö", "o"), ("ü", "u"), ("ae", "a"), ("oe", "o"), ("ue", "u"), ("ß", "ss")]
+
+
+def fold_name(text: str) -> list[str]:
+    """Lower-case words with umlaut spellings folded the same way the SQL side folds them."""
+    text = text.lower()
+    for a, b in _FOLD:
+        text = text.replace(a, b)
+    return re.findall(r"[a-z0-9]+", text)
+
+
+def _fold_sql(col: str) -> str:
+    expr = f"lower({col})"
+    for a, b in _FOLD:
+        expr = f"replace({expr}, '{a}', '{b}')"
+    return f"regexp_replace({expr}, '[^a-z0-9]+', ' ')"
+
+
+def find_station_sql(name: str, limit: int = 10) -> str | None:
+    words = fold_name(name)[:6]
+    if not words:
+        return None
+    where = " and ".join(f"{_fold_sql('station_name')} like '%{w}%'" for w in words)
+    return (
+        f"select eva, station_name, n_stops from dim_station where {where} "
+        f"order by n_stops desc limit {int(limit)}"
+    )
+
+
+def find_station(name: str, run_query: Callable[[str], QueryResult] = run_sql) -> QueryResult:
+    """Stations whose name contains every word of `name`, busiest first."""
+    sql = find_station_sql(name)
+    if sql is None:
+        return QueryResult(sql="", columns=[], rows=[], error="give a station name")
+    return run_query(sql)
+
+
+_ISO_DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def station_summary_sql(name: str, start_date: str = "", end_date: str = "") -> str | None:
+    """Weighted figures for the busiest station matching `name` (all its eva ids), in one row."""
+    words = fold_name(name)[:6]
+    if not words:
+        return None
+    match = " and ".join(f"{_fold_sql('station_name')} like '%{w}%'" for w in words)
+    period = "".join(
+        f" and service_date {op} '{day}'"
+        for op, day in ((">=", start_date), ("<=", end_date))
+        if day and _ISO_DAY.match(day)
+    )
+    return f"""with m as (select eva, station_name, n_stops from dim_station where {match}),
+pick as (select station_name from m order by n_stops desc limit 1),
+e as (select eva from m where station_name = (select station_name from pick)),
+days as (
+  select service_date, sum(n_stops) as n, sum(n_canceled) as c, sum(n_measured) as nm,
+    sum(on_time_rate * n_measured) / sum(n_measured) as r,
+    sum(avg_delay_min * n_measured) / sum(n_measured) as dly
+  from fct_station_daily where eva in (select eva from e){period} group by service_date)
+select (select station_name from pick) as station_name,
+  (select array_join(collect_list(eva), ', ') from e) as eva_ids,
+  min(service_date) as first_day, max(service_date) as last_day, sum(n) as stops,
+  round(sum(r * nm) / sum(nm) * 100, 1) as on_time_pct,
+  round(sum(dly * nm) / sum(nm), 1) as avg_delay_min,
+  round(sum(c) / sum(n) * 100, 1) as canceled_pct,
+  min_by(service_date, r) as worst_day, round(min(r) * 100, 1) as worst_day_on_time_pct,
+  max_by(service_date, r) as best_day, round(max(r) * 100, 1) as best_day_on_time_pct,
+  (select array_join(slice(collect_set(station_name), 1, 6), ' | ') from m) as other_matches
+from days"""
+
+
+def station_summary(
+    name: str, start_date: str = "", end_date: str = "", run_query: Callable[[str], QueryResult] = run_sql
+) -> QueryResult:
+    sql = station_summary_sql(name, start_date, end_date)
+    if sql is None:
+        return QueryResult(sql="", columns=[], rows=[], error="give a station name")
+    res = run_query(sql)
+    if not res.error and (not res.rows or res.rows[0][0] is None):
+        return QueryResult(sql=res.sql, columns=[], rows=[], error=f"no station matches {name!r}")
+    return res
